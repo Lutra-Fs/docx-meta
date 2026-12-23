@@ -1,0 +1,23 @@
+{
+  "name": "lutra-docx-meta",
+  "owner": {
+    "name": "Lutra-Fs"
+  },
+  "description": "Offline CLI and Agent Skill for reading and editing Office Open XML metadata (.docx/.xlsx/.pptx).",
+  "plugins": [
+    {
+      "name": "docx-meta",
+      "source": "./",
+      "description": "Read and edit Office metadata (revision/save count, TotalTime editing minutes, created/modified timestamps, title, author) for .docx/.xlsx/.pptx via the docx-meta CLI.",
+      "category": "utilities",
+      "keywords": [
+        "docx",
+        "xlsx",
+        "pptx",
+        "ooxml",
+        "metadata",
+        "office"
+      ]
+    }
+  ]
+}

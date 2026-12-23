@@ -1,0 +1,21 @@
+{
+  "name": "docx-meta",
+  "version": "0.2.0",
+  "description": "Read and edit Office metadata (revision/save count, TotalTime editing minutes, created/modified timestamps, title, author) for .docx/.xlsx/.pptx via the docx-meta CLI.",
+  "author": {
+    "name": "Lutra-Fs"
+  },
+  "repository": "https://github.com/Lutra-Fs/docx-meta",
+  "license": "MIT",
+  "keywords": [
+    "docx",
+    "xlsx",
+    "pptx",
+    "ooxml",
+    "metadata",
+    "office"
+  ],
+  "skills": [
+    "./skills/docx-meta"
+  ]
+}

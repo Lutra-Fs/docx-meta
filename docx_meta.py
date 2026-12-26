@@ -4,10 +4,12 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape, unescape
 
 VERSION = "0.2.0"
 CORE = "docProps/core.xml"
@@ -24,21 +26,33 @@ CORE_TAGS = [
 
 
 def find_tag(xml, tag):
-    import re
-
-    m = re.search(rf"<{tag}(?:\s[^>]*)?>(.*?)</{tag}>", xml, re.DOTALL)
-    return m.group(1) if m else None
+    """Text inside <tag>...</tag> with XML entities decoded; None when absent or self-closing."""
+    name = re.escape(tag)
+    m = re.search(rf"<{name}(?:\s[^>]*)?>(.*?)</{name}>", xml, re.DOTALL)
+    return unescape(m.group(1)) if m else None
 
 
 def set_tag(xml, tag, value):
-    import re
+    """Set tag's text to value (XML-escaped), keeping the tag's attributes; the first occurrence wins.
 
-    pattern = re.compile(rf"(<{tag}(?:\s[^>]*)?>)(.*?)(</{tag}>)", re.DOTALL)
-    if pattern.search(xml):
-        return pattern.sub(lambda m: m.group(1) + value + m.group(3), xml, count=1)
+    A paired tag keeps its opening/closing tags; a self-closing <tag/> or <tag a="1"/> becomes
+    <tag>value</tag>; an absent tag is inserted right after the root element.
+    """
+    text = escape(str(value))
+    name = re.escape(tag)
+    # Self-closing first: the paired pattern below would otherwise read <tag a="1"/> as an
+    # opening tag and fall through (inserting a duplicate) when no </tag> follows.
+    m = re.search(rf"<{name}((?:\s[^>]*)?)\s*/>", xml)
+    if m:
+        attrs = (m.group(1) or "").strip()
+        open_tag = f"<{tag} {attrs}>" if attrs else f"<{tag}>"
+        return f"{xml[:m.start()]}{open_tag}{text}</{tag}>{xml[m.end():]}"
+    m = re.search(rf"(<{name}(?:\s[^>]*)?>)(.*?)(</{name}>)", xml, re.DOTALL)
+    if m:
+        return f"{xml[:m.start()]}{m.group(1)}{text}{m.group(3)}{xml[m.end():]}"
     m = re.search(r"(<(?:cp:coreProperties|Properties)(?:\s[^>]*)?>)", xml)
     if m:
-        return xml[: m.end()] + f"<{tag}>{value}</{tag}>" + xml[m.end():]
+        return f"{xml[:m.end()]}<{tag}>{text}</{tag}>{xml[m.end():]}"
     return xml
 
 
@@ -70,6 +84,26 @@ def read_meta(path):
 
 def json_error(msg):
     return json.dumps({"ok": False, "error": msg})
+
+
+def _non_negative_int(text):
+    """argparse type for counts (--revision, --total-time): a bare non-negative integer such as 0 or 42."""
+    if not re.fullmatch(r"\d+", text):
+        raise argparse.ArgumentTypeError(f"must be a non-negative integer, got {text!r}")
+    return text
+
+
+class _JsonAwareArgumentParser(argparse.ArgumentParser):
+    """argparse that reports usage errors as the JSON error line when --json is on the command line.
+
+    error() runs before the namespace is complete, so --json is looked for in argv directly;
+    the exit code stays argparse's 2 either way.
+    """
+
+    def error(self, message):
+        if "--json" in sys.argv[1:]:
+            self.exit(2, json_error(f"{self.prog}: {message}") + "\n")
+        super().error(message)
 
 
 def _set_birthtime(path, ns):
@@ -242,10 +276,17 @@ def cmd_set(args):
 
 
 def cmd_raw(args):
-    with zipfile.ZipFile(args.file) as zf:
-        if args.part not in zf.namelist():
-            sys.exit(json_error(f"part not found: {args.part}"))
-        sys.stdout.write(zf.read(args.part).decode("utf-8", "replace"))
+    try:
+        with zipfile.ZipFile(args.file) as zf:
+            if args.part not in zf.namelist():
+                sys.exit(json_error(f"part not found: {args.part}"))
+            content = zf.read(args.part).decode("utf-8", "replace")
+    except (zipfile.BadZipFile, OSError) as exc:
+        sys.exit(json_error(f"cannot read {args.file}: {exc}"))
+    if args.json:
+        print(json.dumps({"ok": True, "file": str(args.file), "part": args.part, "content": content}, indent=2))
+    else:
+        sys.stdout.write(content)
 
 
 def cmd_parts(args):
@@ -257,7 +298,7 @@ def cmd_parts(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="docx-meta", description=__doc__)
+    ap = _JsonAwareArgumentParser(prog="docx-meta", description=__doc__)
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -272,8 +313,8 @@ def main():
 
     p = sub.add_parser("set", help="edit metadata; in place unless --output")
     p.add_argument("file", type=Path)
-    p.add_argument("--revision")
-    p.add_argument("--total-time", help="total editing time in minutes (app.xml)")
+    p.add_argument("--revision", type=_non_negative_int, help="save count (docProps/core.xml, cp:revision)")
+    p.add_argument("--total-time", type=_non_negative_int, help="total editing time in minutes (app.xml)")
     p.add_argument("--created", help="ISO timestamp, e.g. 2024-01-01T10:00:00Z")
     p.add_argument("--modified")
     p.add_argument("--title")
@@ -292,6 +333,7 @@ def main():
     p = sub.add_parser("raw", help="dump any package part verbatim (escape hatch)")
     p.add_argument("file", type=Path)
     p.add_argument("part", help="part name, e.g. docProps/app.xml")
+    p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     p.set_defaults(func=cmd_raw)
 
     args = ap.parse_args()

@@ -22,12 +22,12 @@ Install the CLI first (`make install-local`) so `docx-meta` is on `PATH`.
     docx-meta show FILE [--json]           # revision, total_time_min, dates, title, author...
     docx-meta set FILE [flags]             # edit metadata
     docx-meta parts FILE                   # list package parts
-    docx-meta raw FILE PART                # dump a part verbatim (escape hatch)
+    docx-meta raw FILE PART [--json]     # dump a part verbatim (escape hatch)
 
 ## set flags
 
-    --revision N            save count (docProps/core.xml, cp:revision)
-    --total-time M          total editing time, minutes (docProps/app.xml, TotalTime)
+    --revision N            save count (docProps/core.xml, cp:revision); N >= 0
+    --total-time M          total editing time, minutes (docProps/app.xml, TotalTime); M >= 0
     --created ISO           e.g. 2024-01-01T10:00:00Z
     --modified ISO
     --title TEXT
@@ -49,8 +49,11 @@ Pass `--backup` for a `FILE.bak` of the original as well.
 
 ## JSON policy
 
-All commands accept `--json`. Success: `{"ok": true, ...}`. Errors go to stderr
-as `{"ok": false, "error": "..."}` with exit code 1. No credentials involved.
+All commands accept `--json` (before or after the subcommand; `raw` then returns
+`{"ok": true, "file", "part", "content"}` instead of the bare part). Success: `{"ok": true, ...}`.
+Errors go to stderr as `{"ok": false, "error": "..."}` with exit code 1. Invalid flag values,
+such as `--revision abc` or a negative count, are usage errors: exit code 2, with the same
+JSON error line on stderr when `--json` is given. No credentials involved.
 `set` also reports `fs_times`: `preserved` (in place), `fresh` (`--output`), or
 `not-preserved` (restore failed; a warning goes to stderr).
 

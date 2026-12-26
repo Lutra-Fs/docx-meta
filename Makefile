@@ -6,4 +6,4 @@ install-local:
 	chmod +x $(HOME)/.local/bin/docx-meta
 
 test:
-	python3 -m unittest -v tests.test_cli
+	python3 -B -m unittest -v tests.test_cli
